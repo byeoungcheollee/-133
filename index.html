@@ -1,0 +1,555 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
+import { RotateCcw, Pause, Play, ArrowLeft, ArrowRight, ArrowDown, RotateCw } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+
+const COLS = 10;
+const ROWS = 20;
+const EMPTY = 0;
+
+const PIECES = {
+  I: {
+    color: "bg-cyan-400",
+    cells: [
+      [
+        [0, 0, 0, 0],
+        [1, 1, 1, 1],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+      ],
+      [
+        [0, 0, 1, 0],
+        [0, 0, 1, 0],
+        [0, 0, 1, 0],
+        [0, 0, 1, 0],
+      ],
+      [
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [1, 1, 1, 1],
+        [0, 0, 0, 0],
+      ],
+      [
+        [0, 1, 0, 0],
+        [0, 1, 0, 0],
+        [0, 1, 0, 0],
+        [0, 1, 0, 0],
+      ],
+    ],
+  },
+  O: {
+    color: "bg-yellow-300",
+    cells: [
+      [
+        [1, 1],
+        [1, 1],
+      ],
+    ],
+  },
+  T: {
+    color: "bg-fuchsia-400",
+    cells: [
+      [
+        [0, 1, 0],
+        [1, 1, 1],
+        [0, 0, 0],
+      ],
+      [
+        [0, 1, 0],
+        [0, 1, 1],
+        [0, 1, 0],
+      ],
+      [
+        [0, 0, 0],
+        [1, 1, 1],
+        [0, 1, 0],
+      ],
+      [
+        [0, 1, 0],
+        [1, 1, 0],
+        [0, 1, 0],
+      ],
+    ],
+  },
+  S: {
+    color: "bg-green-400",
+    cells: [
+      [
+        [0, 1, 1],
+        [1, 1, 0],
+        [0, 0, 0],
+      ],
+      [
+        [0, 1, 0],
+        [0, 1, 1],
+        [0, 0, 1],
+      ],
+      [
+        [0, 0, 0],
+        [0, 1, 1],
+        [1, 1, 0],
+      ],
+      [
+        [1, 0, 0],
+        [1, 1, 0],
+        [0, 1, 0],
+      ],
+    ],
+  },
+  Z: {
+    color: "bg-rose-400",
+    cells: [
+      [
+        [1, 1, 0],
+        [0, 1, 1],
+        [0, 0, 0],
+      ],
+      [
+        [0, 0, 1],
+        [0, 1, 1],
+        [0, 1, 0],
+      ],
+      [
+        [0, 0, 0],
+        [1, 1, 0],
+        [0, 1, 1],
+      ],
+      [
+        [0, 1, 0],
+        [1, 1, 0],
+        [1, 0, 0],
+      ],
+    ],
+  },
+  J: {
+    color: "bg-blue-500",
+    cells: [
+      [
+        [1, 0, 0],
+        [1, 1, 1],
+        [0, 0, 0],
+      ],
+      [
+        [0, 1, 1],
+        [0, 1, 0],
+        [0, 1, 0],
+      ],
+      [
+        [0, 0, 0],
+        [1, 1, 1],
+        [0, 0, 1],
+      ],
+      [
+        [0, 1, 0],
+        [0, 1, 0],
+        [1, 1, 0],
+      ],
+    ],
+  },
+  L: {
+    color: "bg-orange-400",
+    cells: [
+      [
+        [0, 0, 1],
+        [1, 1, 1],
+        [0, 0, 0],
+      ],
+      [
+        [0, 1, 0],
+        [0, 1, 0],
+        [0, 1, 1],
+      ],
+      [
+        [0, 0, 0],
+        [1, 1, 1],
+        [1, 0, 0],
+      ],
+      [
+        [1, 1, 0],
+        [0, 1, 0],
+        [0, 1, 0],
+      ],
+    ],
+  },
+};
+
+const pieceKeys = Object.keys(PIECES);
+
+function createBoard() {
+  return Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
+}
+
+function randomPiece() {
+  const kind = pieceKeys[Math.floor(Math.random() * pieceKeys.length)];
+  const shape = PIECES[kind].cells[0];
+  return {
+    kind,
+    rotation: 0,
+    shape,
+    x: Math.floor(COLS / 2) - Math.ceil(shape[0].length / 2),
+    y: 0,
+  };
+}
+
+function collides(board, piece, dx = 0, dy = 0, nextRotation = piece.rotation) {
+  const rotations = PIECES[piece.kind].cells;
+  const shape = rotations[nextRotation];
+
+  for (let y = 0; y < shape.length; y++) {
+    for (let x = 0; x < shape[y].length; x++) {
+      if (!shape[y][x]) continue;
+      const newX = piece.x + x + dx;
+      const newY = piece.y + y + dy;
+
+      if (newX < 0 || newX >= COLS || newY >= ROWS) return true;
+      if (newY >= 0 && board[newY][newX] !== EMPTY) return true;
+    }
+  }
+  return false;
+}
+
+function merge(board, piece) {
+  const newBoard = board.map((row) => [...row]);
+  const shape = PIECES[piece.kind].cells[piece.rotation];
+
+  shape.forEach((row, y) => {
+    row.forEach((cell, x) => {
+      if (cell) {
+        const boardY = piece.y + y;
+        const boardX = piece.x + x;
+        if (boardY >= 0) newBoard[boardY][boardX] = piece.kind;
+      }
+    });
+  });
+
+  return newBoard;
+}
+
+function clearLines(board) {
+  const kept = board.filter((row) => row.some((cell) => cell === EMPTY));
+  const cleared = ROWS - kept.length;
+  while (kept.length < ROWS) kept.unshift(Array(COLS).fill(EMPTY));
+  return { board: kept, cleared };
+}
+
+function getDropInterval(level) {
+  return Math.max(120, 700 - (level - 1) * 60);
+}
+
+function ghostY(board, piece) {
+  let dy = 0;
+  while (!collides(board, piece, 0, dy + 1)) dy += 1;
+  return piece.y + dy;
+}
+
+function MiniBoard({ kind }) {
+  if (!kind) return <div className="h-24" />;
+  const shape = PIECES[kind].cells[0];
+  return (
+    <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${shape[0].length}, minmax(0, 1fr))` }}>
+      {shape.flat().map((cell, idx) => (
+        <div
+          key={idx}
+          className={`h-5 w-5 rounded-md border border-white/10 ${cell ? PIECES[kind].color + " shadow-sm" : "bg-white/5"}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+export default function TetrisWebApp() {
+  const [board, setBoard] = useState(createBoard);
+  const [current, setCurrent] = useState(randomPiece);
+  const [next, setNext] = useState(randomPiece);
+  const [score, setScore] = useState(0);
+  const [lines, setLines] = useState(0);
+  const [level, setLevel] = useState(1);
+  const [isRunning, setIsRunning] = useState(true);
+  const [gameOver, setGameOver] = useState(false);
+  const [started, setStarted] = useState(false);
+  const intervalRef = useRef(null);
+
+  const resetGame = useCallback(() => {
+    const first = randomPiece();
+    const second = randomPiece();
+    setBoard(createBoard());
+    setCurrent(first);
+    setNext(second);
+    setScore(0);
+    setLines(0);
+    setLevel(1);
+    setGameOver(false);
+    setIsRunning(true);
+    setStarted(true);
+  }, []);
+
+  const spawnNext = useCallback((updatedBoard) => {
+    const incoming = {
+      ...next,
+      x: Math.floor(COLS / 2) - Math.ceil(PIECES[next.kind].cells[0][0].length / 2),
+      y: 0,
+      rotation: 0,
+    };
+
+    if (collides(updatedBoard, incoming)) {
+      setGameOver(true);
+      setIsRunning(false);
+      return null;
+    }
+
+    setCurrent(incoming);
+    setNext(randomPiece());
+    return incoming;
+  }, [next]);
+
+  const lockPiece = useCallback(() => {
+    setBoard((prev) => {
+      const merged = merge(prev, current);
+      const { board: clearedBoard, cleared } = clearLines(merged);
+
+      if (cleared > 0) {
+        const gain = [0, 100, 300, 500, 800][cleared] * level;
+        setScore((s) => s + gain);
+        setLines((l) => {
+          const total = l + cleared;
+          setLevel(Math.floor(total / 10) + 1);
+          return total;
+        });
+      }
+
+      spawnNext(clearedBoard);
+      return clearedBoard;
+    });
+  }, [current, level, spawnNext]);
+
+  const move = useCallback((dx, dy) => {
+    if (!isRunning || gameOver) return;
+    if (!collides(board, current, dx, dy)) {
+      setCurrent((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
+      return true;
+    }
+
+    if (dy === 1) {
+      lockPiece();
+    }
+    return false;
+  }, [board, current, gameOver, isRunning, lockPiece]);
+
+  const rotate = useCallback(() => {
+    if (!isRunning || gameOver) return;
+    const rotations = PIECES[current.kind].cells;
+    const nextRotation = (current.rotation + 1) % rotations.length;
+    const kicks = [0, -1, 1, -2, 2];
+
+    for (const kick of kicks) {
+      if (!collides(board, current, kick, 0, nextRotation)) {
+        setCurrent((p) => ({
+          ...p,
+          x: p.x + kick,
+          rotation: nextRotation,
+        }));
+        return;
+      }
+    }
+  }, [board, current, gameOver, isRunning]);
+
+  const hardDrop = useCallback(() => {
+    if (!isRunning || gameOver) return;
+    let drop = 0;
+    while (!collides(board, current, 0, drop + 1)) drop += 1;
+    setCurrent((p) => ({ ...p, y: p.y + drop }));
+    setTimeout(() => lockPiece(), 0);
+  }, [board, current, gameOver, isRunning, lockPiece]);
+
+  useEffect(() => {
+    if (!started) resetGame();
+  }, [resetGame, started]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", " "].includes(e.key)) e.preventDefault();
+      if (e.key === "ArrowLeft") move(-1, 0);
+      if (e.key === "ArrowRight") move(1, 0);
+      if (e.key === "ArrowDown") move(0, 1);
+      if (e.key === "ArrowUp") rotate();
+      if (e.key === " ") hardDrop();
+      if (e.key.toLowerCase() === "p") setIsRunning((v) => !v);
+      if (e.key.toLowerCase() === "r") resetGame();
+    };
+
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [move, rotate, hardDrop, resetGame]);
+
+  useEffect(() => {
+    if (!isRunning || gameOver) return;
+    intervalRef.current = setInterval(() => move(0, 1), getDropInterval(level));
+    return () => clearInterval(intervalRef.current);
+  }, [move, isRunning, gameOver, level]);
+
+  const displayBoard = useMemo(() => {
+    const temp = board.map((row) => [...row]);
+    const gY = ghostY(board, current);
+    const currentShape = PIECES[current.kind].cells[current.rotation];
+
+    currentShape.forEach((row, y) => {
+      row.forEach((cell, x) => {
+        if (!cell) return;
+        const gx = current.x + x;
+        const gy = gY + y;
+        if (gy >= 0 && gy < ROWS && gx >= 0 && gx < COLS && temp[gy][gx] === EMPTY) {
+          temp[gy][gx] = `${current.kind}_ghost`;
+        }
+      });
+    });
+
+    currentShape.forEach((row, y) => {
+      row.forEach((cell, x) => {
+        if (!cell) return;
+        const bx = current.x + x;
+        const by = current.y + y;
+        if (by >= 0 && by < ROWS && bx >= 0 && bx < COLS) {
+          temp[by][bx] = current.kind;
+        }
+      });
+    });
+
+    return temp;
+  }, [board, current]);
+
+  const togglePause = () => {
+    if (gameOver) return;
+    setIsRunning((v) => !v);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white p-4 md:p-8">
+      <div className="mx-auto max-w-6xl">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
+        >
+          <div>
+            <p className="text-sm uppercase tracking-[0.3em] text-cyan-300/80">Web Design Tetris</p>
+            <h1 className="text-3xl md:text-5xl font-black tracking-tight">네온 감성 테트리스</h1>
+            <p className="mt-2 text-sm md:text-base text-slate-300">
+              키보드로 바로 플레이하세요. ← → 이동, ↑ 회전, ↓ 내리기, Space 즉시 낙하
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={togglePause} className="rounded-2xl">
+              {isRunning ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
+              {isRunning ? "일시정지" : "계속"}
+            </Button>
+            <Button onClick={resetGame} variant="secondary" className="rounded-2xl">
+              <RotateCcw className="mr-2 h-4 w-4" /> 다시 시작
+            </Button>
+          </div>
+        </motion.div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_minmax(320px,420px)_280px]">
+          <Card className="rounded-3xl border-white/10 bg-white/5 backdrop-blur-xl shadow-2xl shadow-cyan-950/20">
+            <CardContent className="p-6 space-y-6">
+              <div>
+                <p className="text-sm text-slate-400">다음 블록</p>
+                <div className="mt-3 rounded-2xl bg-black/20 p-4 flex items-center justify-center min-h-32">
+                  <MiniBoard kind={next.kind} />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-2xl bg-black/20 p-4">
+                  <p className="text-xs text-slate-400">점수</p>
+                  <p className="mt-1 text-2xl font-bold">{score}</p>
+                </div>
+                <div className="rounded-2xl bg-black/20 p-4">
+                  <p className="text-xs text-slate-400">라인</p>
+                  <p className="mt-1 text-2xl font-bold">{lines}</p>
+                </div>
+                <div className="rounded-2xl bg-black/20 p-4">
+                  <p className="text-xs text-slate-400">레벨</p>
+                  <p className="mt-1 text-2xl font-bold">{level}</p>
+                </div>
+              </div>
+              <div className="rounded-2xl bg-black/20 p-4 text-sm text-slate-300 leading-6">
+                <div>R : 다시 시작</div>
+                <div>P : 일시정지</div>
+                <div>Space : 즉시 낙하</div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="relative rounded-[2rem] bg-black/30 p-3 md:p-4 border border-white/10 shadow-[0_0_80px_rgba(34,211,238,0.08)]">
+            <div className="grid grid-cols-10 gap-[3px] rounded-[1.5rem] bg-slate-900/80 p-[6px]">
+              {displayBoard.flat().map((cell, idx) => {
+                const isGhost = typeof cell === "string" && cell.endsWith("_ghost");
+                const kind = typeof cell === "string" ? cell.replace("_ghost", "") : cell;
+                const color = kind && kind !== EMPTY ? PIECES[kind]?.color : "bg-slate-800/90";
+                return (
+                  <motion.div
+                    key={idx}
+                    layout
+                    transition={{ duration: 0.08 }}
+                    className={`aspect-square rounded-md border ${
+                      isGhost
+                        ? "border-white/20 bg-white/10"
+                        : cell === EMPTY
+                        ? "border-white/5 bg-slate-800/90"
+                        : `border-white/10 ${color} shadow-inner`
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {gameOver && (
+              <div className="absolute inset-0 flex items-center justify-center rounded-[2rem] bg-black/70 backdrop-blur-sm">
+                <div className="text-center px-6">
+                  <h2 className="text-4xl font-black">GAME OVER</h2>
+                  <p className="mt-2 text-slate-300">최종 점수 {score}점</p>
+                  <Button onClick={resetGame} className="mt-5 rounded-2xl">다시 플레이</Button>
+                </div>
+              </div>
+            )}
+
+            {!gameOver && !isRunning && (
+              <div className="absolute inset-0 flex items-center justify-center rounded-[2rem] bg-black/50 backdrop-blur-[2px]">
+                <div className="rounded-3xl bg-white/10 px-6 py-4 text-xl font-bold">PAUSED</div>
+              </div>
+            )}
+          </div>
+
+          <Card className="rounded-3xl border-white/10 bg-white/5 backdrop-blur-xl shadow-2xl shadow-fuchsia-950/20">
+            <CardContent className="p-6 space-y-4">
+              <h2 className="text-xl font-bold">터치 버튼</h2>
+              <p className="text-sm text-slate-300">모바일에서도 누르기 쉽게 크게 만들었어요.</p>
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <Button className="h-16 rounded-2xl text-base" onClick={() => move(-1, 0)}>
+                  <ArrowLeft className="mr-2 h-5 w-5" /> 왼쪽
+                </Button>
+                <Button className="h-16 rounded-2xl text-base" onClick={() => move(1, 0)}>
+                  <ArrowRight className="mr-2 h-5 w-5" /> 오른쪽
+                </Button>
+                <Button className="h-16 rounded-2xl text-base" onClick={rotate}>
+                  <RotateCw className="mr-2 h-5 w-5" /> 회전
+                </Button>
+                <Button className="h-16 rounded-2xl text-base" onClick={() => move(0, 1)}>
+                  <ArrowDown className="mr-2 h-5 w-5" /> 아래
+                </Button>
+                <Button className="col-span-2 h-16 rounded-2xl text-base" onClick={hardDrop}>
+                  즉시 낙하
+                </Button>
+              </div>
+              <div className="mt-4 rounded-2xl bg-gradient-to-r from-cyan-400/10 to-fuchsia-400/10 p-4 text-sm text-slate-200 leading-6">
+                웹디자인 느낌을 살려서
+                <br />
+                네온 컬러, 글래스 카드, 부드러운 애니메이션으로 구성했습니다.
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
